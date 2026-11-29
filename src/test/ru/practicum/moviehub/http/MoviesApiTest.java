@@ -173,6 +173,27 @@ public class MoviesApiTest {
         assertFalse(GSON.fromJson(response.body(), JsonObject.class).get("error").getAsString().isBlank());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"TRUE", "FALSE", "NULL", "truE", "falsE", "nUll"})
+    void postMovies_whenLiteralHasWrongCase_returns400AndKeepsStoreEmpty(String literal) throws Exception {
+        String body = "{\"title\":\"Солярис\",\"year\":1972,\"extra\":[" + literal + "]}";
+
+        assertJsonError(400, "Некорректный JSON", postMovie(JSON, body));
+        assertEquals(List.of(), GSON.fromJson(getMovies().body(), MOVIES_TYPE));
+    }
+
+    @Test
+    void postMovies_acceptsLowercaseLiteralsUppercaseExponentAndQuotedText() throws Exception {
+        String body = "{\"title\":\"TRUE FALSE NULL\",\"year\":1.972E3,\"extra\":[true,false,null]}";
+
+        HttpResponse<String> response = postMovie(JSON, body);
+
+        assertJsonResponse(201, response);
+        Movie created = GSON.fromJson(response.body(), Movie.class);
+        assertEquals("TRUE FALSE NULL", created.getTitle());
+        assertEquals(1972, created.getYear());
+    }
+
     @Test
     void getMovie_whenIdExists_returnsRequestedMovie() throws Exception {
         STORE.add("Солярис", 1972);

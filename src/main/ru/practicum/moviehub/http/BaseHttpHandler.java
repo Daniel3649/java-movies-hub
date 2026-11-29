@@ -43,7 +43,7 @@ public abstract class BaseHttpHandler implements HttpHandler {
 
     protected JsonElement readJson(HttpExchange exchange) throws IOException {
         Reader input = new InputStreamReader(exchange.getRequestBody(), StandardCharsets.UTF_8.newDecoder());
-        try (JsonReader reader = new JsonReader(new JsonStringReader(input))) {
+        try (JsonReader reader = new JsonReader(new JsonLiteralReader(input))) {
             JsonElement body = GSON.getAdapter(JsonElement.class).read(reader);
             if (reader.peek() != JsonToken.END_DOCUMENT) {
                 throw new MalformedJsonException("Ожидается один JSON-документ");
@@ -54,12 +54,14 @@ public abstract class BaseHttpHandler implements HttpHandler {
         }
     }
 
-    private static final class JsonStringReader extends Reader {
+    // Gson 2.10.1 допускает неверный регистр литералов и некоторые ошибки внутри строк.
+    private static final class JsonLiteralReader extends Reader {
         private final Reader input;
         private boolean inString;
         private boolean escaped;
+        private char previous;
 
-        private JsonStringReader(Reader input) {
+        private JsonLiteralReader(Reader input) {
             this.input = input;
         }
 
@@ -85,7 +87,13 @@ public abstract class BaseHttpHandler implements HttpHandler {
                     throw new MalformedJsonException("Управляющий символ внутри строки");
                 }
                 escaped = character == '\\';
+            } else if (Character.isUpperCase(character)) {
+                // Вне строк заглавная E разрешена после цифры в экспоненциальной записи числа.
+                if (character != 'E' || !Character.isDigit(previous)) {
+                    throw new MalformedJsonException("Литералы true, false и null пишутся в нижнем регистре");
+                }
             }
+            previous = character;
         }
 
         @Override
