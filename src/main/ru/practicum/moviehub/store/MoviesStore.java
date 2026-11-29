@@ -21,6 +21,14 @@ public class MoviesStore {
         return List.copyOf(movies.values());
     }
 
+    public Movie findById(int id) {
+        return movies.get(id);
+    }
+
+    public boolean deleteById(int id) {
+        return movies.remove(id) != null;
+    }
+
     public void clear() {
         movies.clear();
         nextId = 1;

@@ -6,6 +6,7 @@ import com.google.gson.JsonPrimitive;
 import com.google.gson.JsonSyntaxException;
 import com.sun.net.httpserver.HttpExchange;
 import ru.practicum.moviehub.api.ErrorResponse;
+import ru.practicum.moviehub.model.Movie;
 import ru.practicum.moviehub.store.MoviesStore;
 
 import java.io.IOException;
@@ -17,6 +18,7 @@ import java.util.regex.Pattern;
 final class MoviesHandler extends BaseHttpHandler {
     static final String PATH = "/movies";
 
+    private static final String MOVIE_PATH_PREFIX = PATH + "/";
     private static final int MIN_YEAR = 1888;
     private static final int MAX_TITLE_LENGTH = 100;
     private static final String VALIDATION_ERROR = "Ошибка валидации";
@@ -34,19 +36,62 @@ final class MoviesHandler extends BaseHttpHandler {
     @Override
     public void handle(HttpExchange exchange) throws IOException {
         try (exchange) {
-            if (!PATH.equals(exchange.getRequestURI().getPath())) {
+            String path = exchange.getRequestURI().getPath();
+            if (PATH.equals(path)) {
+                handleCollection(exchange);
+            } else if (isMoviePath(path)) {
+                handleMovie(exchange, path.substring(MOVIE_PATH_PREFIX.length()));
+            } else {
                 exchange.sendResponseHeaders(404, -1);
-                return;
-            }
-            switch (exchange.getRequestMethod()) {
-                case "GET" -> sendJson(exchange, 200, store.findAll());
-                case "POST" -> createMovie(exchange);
-                default -> {
-                    exchange.getResponseHeaders().set("Allow", "GET, POST");
-                    exchange.sendResponseHeaders(405, -1);
-                }
             }
         }
+    }
+
+    private boolean isMoviePath(String path) {
+        int idStart = MOVIE_PATH_PREFIX.length();
+        return path.startsWith(MOVIE_PATH_PREFIX) && path.length() > idStart && path.indexOf('/', idStart) == -1;
+    }
+
+    private void handleCollection(HttpExchange exchange) throws IOException {
+        switch (exchange.getRequestMethod()) {
+            case "GET" -> sendJson(exchange, 200, store.findAll());
+            case "POST" -> createMovie(exchange);
+            default -> sendMethodNotAllowed(exchange, "GET, POST");
+        }
+    }
+
+    private void handleMovie(HttpExchange exchange, String idText) throws IOException {
+        String method = exchange.getRequestMethod();
+        boolean isGet = "GET".equals(method);
+        if (!isGet && !"DELETE".equals(method)) {
+            sendMethodNotAllowed(exchange, "GET, DELETE");
+            return;
+        }
+
+        int id;
+        try {
+            id = Integer.parseInt(idText);
+        } catch (NumberFormatException e) {
+            sendJson(exchange, 400, new ErrorResponse("Некорректный ID"));
+            return;
+        }
+
+        if (isGet) {
+            Movie movie = store.findById(id);
+            if (movie != null) {
+                sendJson(exchange, 200, movie);
+                return;
+            }
+        } else if (store.deleteById(id)) {
+            sendNoContent(exchange);
+            return;
+        }
+        sendJson(exchange, 404, new ErrorResponse("Фильм не найден"));
+    }
+
+    private void sendMethodNotAllowed(HttpExchange exchange, String allowedMethods) throws IOException {
+        exchange.getResponseHeaders().set("Allow", allowedMethods);
+        exchange.sendResponseHeaders(405, -1);
     }
 
     private void createMovie(HttpExchange exchange) throws IOException {

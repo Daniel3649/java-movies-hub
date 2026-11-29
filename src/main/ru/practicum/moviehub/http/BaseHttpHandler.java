@@ -18,12 +18,18 @@ import java.nio.charset.StandardCharsets;
 
 public abstract class BaseHttpHandler implements HttpHandler {
     private static final Gson GSON = new Gson();
+    private static final String JSON_UTF_8 = "application/json; charset=UTF-8";
 
     protected void sendJson(HttpExchange exchange, int statusCode, Object body) throws IOException {
         byte[] json = GSON.toJson(body).getBytes(StandardCharsets.UTF_8);
-        exchange.getResponseHeaders().set("Content-Type", "application/json; charset=UTF-8");
+        exchange.getResponseHeaders().set("Content-Type", JSON_UTF_8);
         exchange.sendResponseHeaders(statusCode, json.length);
         exchange.getResponseBody().write(json);
+    }
+
+    protected void sendNoContent(HttpExchange exchange) throws IOException {
+        exchange.getResponseHeaders().set("Content-Type", JSON_UTF_8);
+        exchange.sendResponseHeaders(204, -1);
     }
 
     protected JsonElement readJson(HttpExchange exchange) throws IOException {

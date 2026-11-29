@@ -8,6 +8,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -172,9 +173,55 @@ public class MoviesApiTest {
         assertFalse(GSON.fromJson(response.body(), JsonObject.class).get("error").getAsString().isBlank());
     }
 
+    @Test
+    void getMovie_whenIdExists_returnsRequestedMovie() throws Exception {
+        STORE.add("Солярис", 1972);
+        Movie expected = STORE.add("Сталкер", 1979);
+
+        HttpResponse<String> response = requestMovieById("GET", Integer.toString(expected.getId()));
+
+        assertJsonResponse(200, response);
+        assertEquals(GSON.toJsonTree(expected), GSON.fromJson(response.body(), JsonObject.class));
+    }
+
+    @Test
+    void deleteMovie_whenIdExists_removesOnlyThatMovie() throws Exception {
+        Movie deleted = STORE.add("Солярис", 1972);
+        Movie remaining = STORE.add("Сталкер", 1979);
+        String id = Integer.toString(deleted.getId());
+
+        HttpResponse<String> response = requestMovieById("DELETE", id);
+
+        assertJsonResponse(204, response);
+        assertEquals("", response.body());
+        assertJsonError(404, "Фильм не найден", requestMovieById("GET", id));
+        assertJsonError(404, "Фильм не найден", requestMovieById("DELETE", id));
+
+        HttpResponse<String> listResponse = getMovies();
+        assertJsonResponse(200, listResponse);
+        assertEquals(GSON.toJsonTree(List.of(remaining)), GSON.fromJson(listResponse.body(), JsonArray.class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"GET", "DELETE"})
+    void movieById_whenIdIsAbsent_returns404(String method) throws Exception {
+        assertJsonError(404, "Фильм не найден", requestMovieById(method, "42"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"GET,abc", "DELETE,abc", "GET,2147483648", "DELETE,2147483648"})
+    void movieById_whenIdIsInvalid_returns400(String method, String id) throws Exception {
+        assertJsonError(400, "Некорректный ID", requestMovieById(method, id));
+    }
+
     private static void assertJsonResponse(int statusCode, HttpResponse<String> response) {
         assertEquals(statusCode, response.statusCode());
-        assertEquals(JSON_UTF_8, response.headers().firstValue("Content-Type").orElseThrow());
+        assertEquals(JSON_UTF_8, response.headers().firstValue("Content-Type").orElse(""));
+    }
+
+    private static void assertJsonError(int statusCode, String message, HttpResponse<String> response) {
+        assertJsonResponse(statusCode, response);
+        assertEquals(message, GSON.fromJson(response.body(), JsonObject.class).get("error").getAsString());
     }
 
     private static void assertValidationError(HttpResponse<String> response, int detailCount) {
@@ -205,8 +252,17 @@ public class MoviesApiTest {
         return send(request.build());
     }
 
+    private HttpResponse<String> requestMovieById(String method, String id) throws Exception {
+        return send(moviesRequest("/" + id).method(method, HttpRequest.BodyPublishers.noBody()).build());
+    }
+
     private HttpRequest.Builder moviesRequest() {
-        return HttpRequest.newBuilder(URI.create("http://localhost:" + server.getPort() + "/movies")).timeout(TIMEOUT);
+        return moviesRequest("");
+    }
+
+    private HttpRequest.Builder moviesRequest(String suffix) {
+        return HttpRequest.newBuilder(URI.create("http://localhost:" + server.getPort() + "/movies" + suffix))
+                .timeout(TIMEOUT);
     }
 
     private HttpResponse<String> send(HttpRequest request) throws Exception {
