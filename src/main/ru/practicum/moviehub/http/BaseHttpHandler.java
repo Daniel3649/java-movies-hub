@@ -8,6 +8,7 @@ import com.google.gson.stream.JsonToken;
 import com.google.gson.stream.MalformedJsonException;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
+import ru.practicum.moviehub.api.ErrorResponse;
 
 import java.io.EOFException;
 import java.io.IOException;
@@ -21,10 +22,18 @@ public abstract class BaseHttpHandler implements HttpHandler {
     private static final String JSON_UTF_8 = "application/json; charset=UTF-8";
 
     protected void sendJson(HttpExchange exchange, int statusCode, Object body) throws IOException {
-        byte[] json = GSON.toJson(body).getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().set("Content-Type", JSON_UTF_8);
+        if ("HEAD".equals(exchange.getRequestMethod())) {
+            exchange.sendResponseHeaders(statusCode, -1);
+            return;
+        }
+        byte[] json = GSON.toJson(body).getBytes(StandardCharsets.UTF_8);
         exchange.sendResponseHeaders(statusCode, json.length);
         exchange.getResponseBody().write(json);
+    }
+
+    protected void sendError(HttpExchange exchange, int statusCode, String message) throws IOException {
+        sendJson(exchange, statusCode, new ErrorResponse(message));
     }
 
     protected void sendNoContent(HttpExchange exchange) throws IOException {

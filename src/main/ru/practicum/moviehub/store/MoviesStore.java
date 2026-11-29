@@ -21,6 +21,12 @@ public class MoviesStore {
         return List.copyOf(movies.values());
     }
 
+    public List<Movie> findByYear(int year) {
+        return movies.values().stream()
+                .filter(movie -> movie.getYear() == year)
+                .toList();
+    }
+
     public Movie findById(int id) {
         return movies.get(id);
     }

@@ -214,6 +214,63 @@ public class MoviesApiTest {
         assertJsonError(400, "Некорректный ID", requestMovieById(method, id));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"year=1972", "source=archive&y%65ar=%31%39%37%32"})
+    void getMovies_whenYearMatches_returnsOnlyMoviesFromThatYear(String query) throws Exception {
+        Movie first = STORE.add("Солярис", 1972);
+        STORE.add("Сталкер", 1979);
+        Movie second = STORE.add("Крёстный отец", 1972);
+
+        HttpResponse<String> response = getMoviesWithQuery(query);
+
+        assertJsonResponse(200, response);
+        assertEquals(GSON.toJsonTree(List.of(first, second)), GSON.fromJson(response.body(), JsonArray.class));
+    }
+
+    @Test
+    void getMovies_whenYearHasNoMatches_returnsEmptyArray() throws Exception {
+        STORE.add("Солярис", 1972);
+
+        HttpResponse<String> response = getMoviesWithQuery("year=1979");
+
+        assertJsonResponse(200, response);
+        assertEquals(List.of(), GSON.fromJson(response.body(), MOVIES_TYPE));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "year", "year=", "year=abc", "year=1972.5", "year=2147483648", "month=1972",
+            "year=1972&year=1979", "year=1972%26source=archive"
+    })
+    void getMovies_whenYearQueryIsInvalid_returns400(String query) throws Exception {
+        assertJsonError(400, "Некорректный параметр запроса — 'year'", getMoviesWithQuery(query));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/missing", "/movies-other", "/movies/1/details"})
+    void get_whenRouteIsUnknown_returnsJson404(String path) throws Exception {
+        assertJsonError(404, "Маршрут не найден", send(request(path).GET().build()));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"PUT, /movies, 'GET, POST'", "POST, /movies/1, 'GET, DELETE'"})
+    void request_whenMethodIsUnsupported_returnsJson405(String method, String path, String allowedMethods)
+            throws Exception {
+        HttpResponse<String> response = send(request(path).method(method, HttpRequest.BodyPublishers.noBody()).build());
+
+        assertJsonError(405, "Метод не поддерживается", response);
+        assertEquals(allowedMethods, response.headers().firstValue("Allow").orElse(""));
+    }
+
+    @Test
+    void head_whenMethodIsUnsupported_returns405WithoutBody() throws Exception {
+        HttpResponse<String> response = send(moviesRequest().method("HEAD", HttpRequest.BodyPublishers.noBody()).build());
+
+        assertJsonResponse(405, response);
+        assertEquals("GET, POST", response.headers().firstValue("Allow").orElse(""));
+        assertEquals("", response.body());
+    }
+
     private static void assertJsonResponse(int statusCode, HttpResponse<String> response) {
         assertEquals(statusCode, response.statusCode());
         assertEquals(JSON_UTF_8, response.headers().firstValue("Content-Type").orElse(""));
@@ -244,6 +301,10 @@ public class MoviesApiTest {
         return send(moviesRequest().GET().build());
     }
 
+    private HttpResponse<String> getMoviesWithQuery(String query) throws Exception {
+        return send(request("/movies?" + query).GET().build());
+    }
+
     private HttpResponse<String> postMovie(String contentType, String body) throws Exception {
         HttpRequest.Builder request = moviesRequest().POST(HttpRequest.BodyPublishers.ofString(body));
         if (contentType != null) {
@@ -253,16 +314,15 @@ public class MoviesApiTest {
     }
 
     private HttpResponse<String> requestMovieById(String method, String id) throws Exception {
-        return send(moviesRequest("/" + id).method(method, HttpRequest.BodyPublishers.noBody()).build());
+        return send(request("/movies/" + id).method(method, HttpRequest.BodyPublishers.noBody()).build());
     }
 
     private HttpRequest.Builder moviesRequest() {
-        return moviesRequest("");
+        return request("/movies");
     }
 
-    private HttpRequest.Builder moviesRequest(String suffix) {
-        return HttpRequest.newBuilder(URI.create("http://localhost:" + server.getPort() + "/movies" + suffix))
-                .timeout(TIMEOUT);
+    private HttpRequest.Builder request(String path) {
+        return HttpRequest.newBuilder(URI.create("http://localhost:" + server.getPort() + path)).timeout(TIMEOUT);
     }
 
     private HttpResponse<String> send(HttpRequest request) throws Exception {

@@ -16,7 +16,7 @@ public class MoviesServer {
         } catch (IOException e) {
             throw new UncheckedIOException("Не удалось создать HTTP-сервер", e);
         }
-        server.createContext(MoviesHandler.PATH, new MoviesHandler(store));
+        server.createContext("/", new MoviesHandler(store));
     }
 
     public void start() {

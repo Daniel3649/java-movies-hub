@@ -10,14 +10,15 @@ import ru.practicum.moviehub.model.Movie;
 import ru.practicum.moviehub.store.MoviesStore;
 
 import java.io.IOException;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.time.Year;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 
 final class MoviesHandler extends BaseHttpHandler {
-    static final String PATH = "/movies";
-
+    private static final String PATH = "/movies";
     private static final String MOVIE_PATH_PREFIX = PATH + "/";
     private static final int MIN_YEAR = 1888;
     private static final int MAX_TITLE_LENGTH = 100;
@@ -42,7 +43,7 @@ final class MoviesHandler extends BaseHttpHandler {
             } else if (isMoviePath(path)) {
                 handleMovie(exchange, path.substring(MOVIE_PATH_PREFIX.length()));
             } else {
-                exchange.sendResponseHeaders(404, -1);
+                sendError(exchange, 404, "Маршрут не найден");
             }
         }
     }
@@ -54,10 +55,44 @@ final class MoviesHandler extends BaseHttpHandler {
 
     private void handleCollection(HttpExchange exchange) throws IOException {
         switch (exchange.getRequestMethod()) {
-            case "GET" -> sendJson(exchange, 200, store.findAll());
+            case "GET" -> getMovies(exchange);
             case "POST" -> createMovie(exchange);
             default -> sendMethodNotAllowed(exchange, "GET, POST");
         }
+    }
+
+    private void getMovies(HttpExchange exchange) throws IOException {
+        String query = exchange.getRequestURI().getRawQuery();
+        if (query == null || query.isEmpty()) {
+            sendJson(exchange, 200, store.findAll());
+            return;
+        }
+
+        Integer year = parseQueryYear(query);
+        if (year == null) {
+            sendError(exchange, 400, "Некорректный параметр запроса — 'year'");
+            return;
+        }
+        sendJson(exchange, 200, store.findByYear(year));
+    }
+
+    private Integer parseQueryYear(String query) {
+        Integer year = null;
+        try {
+            for (String parameter : query.split("&")) {
+                String[] pair = parameter.split("=", 2);
+                if (!"year".equals(URLDecoder.decode(pair[0], StandardCharsets.UTF_8))) {
+                    continue;
+                }
+                if (year != null || pair.length != 2) {
+                    return null;
+                }
+                year = Integer.valueOf(URLDecoder.decode(pair[1], StandardCharsets.UTF_8));
+            }
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+        return year;
     }
 
     private void handleMovie(HttpExchange exchange, String idText) throws IOException {
@@ -72,7 +107,7 @@ final class MoviesHandler extends BaseHttpHandler {
         try {
             id = Integer.parseInt(idText);
         } catch (NumberFormatException e) {
-            sendJson(exchange, 400, new ErrorResponse("Некорректный ID"));
+            sendError(exchange, 400, "Некорректный ID");
             return;
         }
 
@@ -86,18 +121,18 @@ final class MoviesHandler extends BaseHttpHandler {
             sendNoContent(exchange);
             return;
         }
-        sendJson(exchange, 404, new ErrorResponse("Фильм не найден"));
+        sendError(exchange, 404, "Фильм не найден");
     }
 
     private void sendMethodNotAllowed(HttpExchange exchange, String allowedMethods) throws IOException {
         exchange.getResponseHeaders().set("Allow", allowedMethods);
-        exchange.sendResponseHeaders(405, -1);
+        sendError(exchange, 405, "Метод не поддерживается");
     }
 
     private void createMovie(HttpExchange exchange) throws IOException {
         String contentType = exchange.getRequestHeaders().getFirst("Content-Type");
         if (contentType == null || !JSON_CONTENT_TYPE.matcher(contentType.strip()).matches()) {
-            sendJson(exchange, 415, new ErrorResponse("Ожидается Content-Type application/json в UTF-8"));
+            sendError(exchange, 415, "Ожидается Content-Type application/json в UTF-8");
             return;
         }
 
@@ -105,7 +140,7 @@ final class MoviesHandler extends BaseHttpHandler {
         try {
             body = readJson(exchange);
         } catch (JsonSyntaxException e) {
-            sendJson(exchange, 400, new ErrorResponse("Некорректный JSON"));
+            sendError(exchange, 400, "Некорректный JSON");
             return;
         }
         if (!(body instanceof JsonObject movie)) {
